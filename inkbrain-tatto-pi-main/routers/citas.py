@@ -17,6 +17,15 @@ router = APIRouter(
     prefix="/citas",
     tags=["Módulo de Citas e Historial"]
 )
+# La agenda y las citas pendientes son de un tatuador: cuelgan de /tatuadores/{id}
+router_tatuadores = APIRouter(
+    prefix="/tatuadores",
+    tags=["Módulo de Citas e Historial"]
+)
+
+# Las rutas marcadas "ruta anterior" son los nombres que usaba la API antes de seguir la
+# nomenclatura REST (recursos en plural, sin verbos). Se conservan ocultas para no romper clientes
+# que aún las llamen; las nuevas son las que se documentan.
 
 FORMATO_FECHA = "%Y-%m-%d %H:%M"
 
@@ -92,7 +101,9 @@ class PeticionReagendarCita(BaseModel):
 
 
 class PeticionEstadoCita(BaseModel):
-    estado: Literal["confirmada", "rechazada"]
+    # El tatuador confirma o rechaza; el cliente cancela (con un motivo opcional)
+    estado: Literal["confirmada", "rechazada", "cancelada"]
+    motivo: str | None = Field(default=None, max_length=300)
 
 
 class PeticionReasignarCita(BaseModel):
@@ -252,7 +263,8 @@ def _cita_del_tatuador_para_cambiar(cursor, cita_id: str, tatuador: dict) -> dic
     return cita
 
 
-@router.post("/agendar", status_code=201)
+@router.post("", status_code=201)
+@router.post("/agendar", status_code=201, include_in_schema=False)  # ruta anterior
 def agendar_cita(pedido: PeticionAgendarCita, cliente: dict = Depends(requiere_rol("cliente"))):
     """
     Registra la cita solo si el horario está libre en la agenda del tatuador elegido.
@@ -327,7 +339,8 @@ def agendar_cita(pedido: PeticionAgendarCita, cliente: dict = Depends(requiere_r
         conn.close()
 
 
-@router.get("/tatuador/{tatuador_id}/agenda")
+@router_tatuadores.get("/{tatuador_id}/agenda")
+@router.get("/tatuador/{tatuador_id}/agenda", include_in_schema=False)  # ruta anterior
 def agenda_del_tatuador(tatuador_id: str, fecha: str | None = None, _: dict = Depends(usuario_actual)):
     """
     Horarios ocupados del tatuador (citas activas), para que el frontend marque qué horas no
@@ -372,7 +385,7 @@ def agenda_del_tatuador(tatuador_id: str, fecha: str | None = None, _: dict = De
     return {"status": "success", "tatuador_id": tatuador_id, "total": len(ocupados), "horarios_ocupados": ocupados}
 
 
-@router.patch("/{cita_id}/cancelar")
+@router.patch("/{cita_id}/cancelar", include_in_schema=False)  # ruta anterior: PATCH /citas/{id}/estado
 def cancelar_cita(cita_id: str, peticion: PeticionCancelarCita, cliente: dict = Depends(requiere_rol("cliente"))):
     """
     El cliente cancela su propia cita. Solo se pueden cancelar citas activas y futuras.
@@ -421,8 +434,18 @@ def cancelar_cita(cita_id: str, peticion: PeticionCancelarCita, cliente: dict = 
 
 
 @router.patch("/{cita_id}/estado")
-def cambiar_estado_cita(cita_id: str, peticion: PeticionEstadoCita, tatuador: dict = Depends(requiere_rol("tatuador"))):
-    """El tatuador confirma o rechaza una de sus citas. Rechazarla libera el horario."""
+def cambiar_estado_cita(cita_id: str, peticion: PeticionEstadoCita, usuario: dict = Depends(usuario_actual)):
+    """
+    Cambia el estado de la cita. El tatuador asignado la confirma o la rechaza; el cliente que la
+    agendó la cancela. Rechazarla o cancelarla libera el horario.
+    """
+    if peticion.estado == "cancelada":
+        if usuario["rol"] != "cliente":
+            raise HTTPException(status_code=403, detail="Solo el cliente que agendó la cita puede cancelarla.")
+        return cancelar_cita(cita_id, PeticionCancelarCita(motivo=peticion.motivo), usuario)
+    if usuario["rol"] != "tatuador":
+        raise HTTPException(status_code=403, detail="Solo el tatuador asignado puede confirmar o rechazar la cita.")
+    tatuador = usuario
     cita_id = _id_valido(cita_id, "La cita no existe.")
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -442,7 +465,8 @@ def cambiar_estado_cita(cita_id: str, peticion: PeticionEstadoCita, tatuador: di
         conn.close()
 
 
-@router.patch("/{cita_id}/reagendar")
+@router.patch("/{cita_id}/fecha")
+@router.patch("/{cita_id}/reagendar", include_in_schema=False)  # ruta anterior
 def reagendar_cita(cita_id: str, peticion: PeticionReagendarCita, tatuador: dict = Depends(requiere_rol("tatuador"))):
     """
     El tatuador mueve una de sus citas a otra fecha y hora. La nueva fecha debe estar libre
@@ -476,7 +500,8 @@ def reagendar_cita(cita_id: str, peticion: PeticionReagendarCita, tatuador: dict
         conn.close()
 
 
-@router.get("/tatuador/{tatuador_id}/pendientes")
+@router_tatuadores.get("/{tatuador_id}/citas-pendientes")
+@router.get("/tatuador/{tatuador_id}/pendientes", include_in_schema=False)  # ruta anterior
 def citas_pendientes_del_tatuador(tatuador_id: str, _: dict = Depends(requiere_rol("admin"))):
     """Citas activas y futuras de un tatuador, para que el administrador las reasigne."""
     tatuador_id = _id_valido(tatuador_id, "El tatuador no existe.")
@@ -494,7 +519,8 @@ def citas_pendientes_del_tatuador(tatuador_id: str, _: dict = Depends(requiere_r
     return {"status": "success", "total": len(citas), "citas": citas}
 
 
-@router.patch("/{cita_id}/reasignar")
+@router.patch("/{cita_id}/tatuador")
+@router.patch("/{cita_id}/reasignar", include_in_schema=False)  # ruta anterior
 def reasignar_cita(cita_id: str, peticion: PeticionReasignarCita, _: dict = Depends(requiere_rol("admin"))):
     """
     El administrador pasa una cita activa y futura a otro tatuador activo, si tiene libre ese horario.
@@ -540,7 +566,8 @@ def reasignar_cita(cita_id: str, peticion: PeticionReasignarCita, _: dict = Depe
         conn.close()
 
 
-@router.get("/")
+@router.get("")
+@router.get("/", include_in_schema=False)  # ruta anterior
 def mis_citas(usuario: dict = Depends(usuario_actual)):
     """
     Citas de la sesión actual, en orden cronológico. Un cliente ve solo las suyas; un tatuador,
