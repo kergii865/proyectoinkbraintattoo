@@ -14,7 +14,7 @@ export default function ReasignarCitasModal({ tatuador, disponibles, onHide, onR
 
   useEffect(() => {
     let vigente = true;
-    apiFetch(`/citas/tatuador/${tatuador.id}/pendientes`)
+    apiFetch(`/tatuadores/${tatuador.id}/citas-pendientes`)
       .then((r) => { if (vigente) setCitas(r.citas); })
       .catch((e) => { if (vigente) setError(e.message); });
     return () => { vigente = false; };
@@ -24,7 +24,7 @@ export default function ReasignarCitasModal({ tatuador, disponibles, onHide, onR
     setEnviando(cita.id);
     setErrores((prev) => ({ ...prev, [cita.id]: null }));
     try {
-      const r = await apiFetch(`/citas/${cita.id}/reasignar`, {
+      const r = await apiFetch(`/citas/${cita.id}/tatuador`, {
         method: 'PATCH',
         body: { tatuador_id: elegidos[cita.id] },
       });

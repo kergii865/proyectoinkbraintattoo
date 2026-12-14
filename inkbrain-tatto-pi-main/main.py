@@ -80,10 +80,13 @@ app.include_router(usuarios.router)
 app.include_router(google.router)
 app.include_router(admin.router)
 app.include_router(citas.router)
+app.include_router(citas.router_tatuadores)
 app.include_router(disenos.router)
 app.include_router(pagos.router)
+app.include_router(pagos.router_citas)
 app.include_router(perfiles_tatuadores.router)
 app.include_router(gamificacion_puntos.router)
+app.include_router(gamificacion_puntos.router_usuarios)
 
 ARCHIVO_STATIC = re.compile(r"^[0-9a-f-]{36}(_ar)?\.png$")
 

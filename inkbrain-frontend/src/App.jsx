@@ -161,7 +161,7 @@ export default function App() {
   useEffect(() => {
     if (!sesionId || rolActual !== 'cliente') return;
     let vigente = true;
-    apiFetch('/tatuadores/')
+    apiFetch('/tatuadores')
       .then((r) => {
         if (!vigente) return;
         setTatuadores(r.tatuadores.map((t) => ({
@@ -179,7 +179,7 @@ export default function App() {
   useEffect(() => {
     if (!sesionId || rolActual === 'admin') return;
     let vigente = true;
-    apiFetch('/citas/')
+    apiFetch('/citas')
       .then((r) => { if (vigente) setAppointments(r.citas); })
       .catch((e) => {
         if (!vigente) return;
@@ -195,7 +195,7 @@ export default function App() {
     if (!sesionId || rolActual !== 'cliente' || !claveAgenda) return;
     const [tatuadorId, fecha] = claveAgenda.split('|');
     let vigente = true;
-    apiFetch(`/citas/tatuador/${tatuadorId}/agenda?fecha=${fecha}`)
+    apiFetch(`/tatuadores/${tatuadorId}/agenda?fecha=${fecha}`)
       .then((r) => {
         if (!vigente) return;
         setOcupados({
@@ -288,7 +288,7 @@ export default function App() {
     setAgendando(true);
     try {
       const imagen = await imagenParaGuardar(generatedImage || uploadedPreview);
-      const r = await apiFetch('/citas/agendar', {
+      const r = await apiFetch('/citas', {
         method: 'POST',
         body: {
           tatuador_id: artistaActual.id,
@@ -339,7 +339,7 @@ export default function App() {
 
   // El cliente cancela una de sus citas; el horario vuelve a quedar libre para otros clientes.
   const cancelAppointment = async (id) => {
-    const ok = await accionCita(`/citas/${id}/cancelar`, {}, () => 'Cita cancelada. El horario quedó libre.');
+    const ok = await accionCita(`/citas/${id}/estado`, { estado: 'cancelada' }, () => 'Cita cancelada. El horario quedó libre.');
     if (ok) setVersionAgenda((v) => v + 1);
     return ok;
   };
@@ -357,7 +357,7 @@ export default function App() {
   // El tatuador mueve una cita a otra fecha y hora libres de su agenda.
   const rescheduleAppointment = (id, { fecha, hora, motivo }) =>
     accionCita(
-      `/citas/${id}/reagendar`,
+      `/citas/${id}/fecha`,
       { nueva_fecha: `${fecha} ${hora}`, motivo: motivo || null },
       (c) => `Cita de ${c.cliente} movida al ${c.fecha} a las ${c.hora}.`,
     );

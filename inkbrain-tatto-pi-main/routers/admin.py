@@ -52,6 +52,21 @@ class PeticionEditarTatuador(BaseModel):
     _especialidad = field_validator("especialidad")(_opcional)
 
 
+class PeticionParcialTatuador(BaseModel):
+    """Cambia solo los datos enviados. Con "activo" se da de baja (false) o se reactiva (true) al tatuador."""
+    nombre: str | None = Field(default=None, max_length=80)
+    especialidad: str | None = Field(default=None, max_length=120)
+    tarifa_base: float | None = Field(default=None, ge=0, le=100000)
+    activo: bool | None = None
+
+    @field_validator("nombre")
+    @classmethod
+    def nombre_valido(cls, valor: str | None) -> str | None:
+        return None if valor is None else _nombre(valor)
+
+    _especialidad = field_validator("especialidad")(_opcional)
+
+
 # citas_pendientes: activas y futuras (las fechas de las citas están en hora del estudio);
 # si el tatuador se da de baja, hay que reasignarlas.
 AHORA_EN_ESTUDIO = "timezone('{}', NOW())".format(ZONA_ESTUDIO.key.replace("'", ""))
@@ -205,8 +220,10 @@ def dar_de_alta_tatuador(peticion: PeticionAltaTatuador):
         conn.close()
 
 
-@router.post("/tatuadores/{tatuador_id}/reenviar-invitacion")
+@router.post("/tatuadores/{tatuador_id}/invitaciones", status_code=201)
+@router.post("/tatuadores/{tatuador_id}/reenviar-invitacion", include_in_schema=False)  # ruta anterior
 def reenviar_invitacion(tatuador_id: str):
+    """Envía una invitación nueva (la anterior deja de servir) a un tatuador que aún no activa su cuenta."""
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
@@ -250,7 +267,7 @@ def _cambiar_activo(tatuador_id: str, activo: bool) -> dict:
         conn.close()
 
 
-@router.patch("/tatuadores/{tatuador_id}/baja")
+@router.patch("/tatuadores/{tatuador_id}/baja", include_in_schema=False)  # ruta anterior: PATCH {"activo": false}
 def dar_de_baja_tatuador(tatuador_id: str):
     """El tatuador ya no puede entrar ni recibir citas nuevas. Su historial se conserva."""
     tatuador = _cambiar_activo(tatuador_id, False)
@@ -259,15 +276,18 @@ def dar_de_baja_tatuador(tatuador_id: str):
     return {"status": "success", "mensaje": f"{tatuador['nombre']} quedó dado de baja.{aviso}", "tatuador": tatuador}
 
 
-@router.patch("/tatuadores/{tatuador_id}/reactivar")
+@router.patch("/tatuadores/{tatuador_id}/reactivar", include_in_schema=False)  # ruta anterior: PATCH {"activo": true}
 def reactivar_tatuador(tatuador_id: str):
     tatuador = _cambiar_activo(tatuador_id, True)
     return {"status": "success", "mensaje": f"{tatuador['nombre']} puede volver a entrar.", "tatuador": tatuador}
 
 
-@router.patch("/tatuadores/{tatuador_id}")
+@router.put("/tatuadores/{tatuador_id}")
 def editar_tatuador(tatuador_id: str, peticion: PeticionEditarTatuador):
-    """Cambia nombre, especialidad y tarifa base. El correo no se edita: es con el que inicia sesión."""
+    """
+    Reemplaza nombre, especialidad y tarifa base (lo que no se envíe queda sin definir).
+    El correo no se edita: es con el que inicia sesión.
+    """
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
@@ -290,6 +310,59 @@ def editar_tatuador(tatuador_id: str, peticion: PeticionEditarTatuador):
     finally:
         cursor.close()
         conn.close()
+
+
+@router.patch("/tatuadores/{tatuador_id}")
+def actualizar_tatuador(tatuador_id: str, peticion: PeticionParcialTatuador):
+    """
+    Actualización parcial: solo cambia los campos enviados. {"activo": false} lo da de baja (ya no
+    entra ni recibe citas; su historial se conserva) y {"activo": true} lo reactiva.
+    """
+    campos = peticion.model_fields_set
+    if not campos:
+        raise HTTPException(status_code=400, detail="Indica al menos un dato a cambiar.")
+    if "nombre" in campos and peticion.nombre is None:
+        raise HTTPException(status_code=400, detail="Escribe el nombre del tatuador.")
+    if "activo" in campos and peticion.activo is None:
+        raise HTTPException(status_code=400, detail="'activo' debe ser true o false.")
+
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        fila = _leer_tatuador(cursor, tatuador_id)
+        if "nombre" in campos:
+            cursor.execute("UPDATE usuarios SET nombre = %s WHERE id = %s;", (peticion.nombre, fila["id"]))
+        if "activo" in campos:
+            cursor.execute("UPDATE usuarios SET activo = %s WHERE id = %s;", (peticion.activo, fila["id"]))
+        perfil = [c for c in ("especialidad", "tarifa_base") if c in campos]
+        if perfil:
+            # Nombres de columna fijos (de la lista de arriba), nunca del cliente
+            cursor.execute(
+                f"""
+                INSERT INTO perfiles_tatuadores (usuario_id, {", ".join(perfil)}) VALUES (%s{", %s" * len(perfil)})
+                ON CONFLICT (usuario_id) DO UPDATE SET {", ".join(f"{c} = EXCLUDED.{c}" for c in perfil)};
+                """,
+                (fila["id"], *(getattr(peticion, c) for c in perfil)),
+            )
+        tatuador = _tatuador(_leer_tatuador(cursor, tatuador_id))
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    finally:
+        cursor.close()
+        conn.close()
+
+    if campos == {"activo"}:
+        if peticion.activo:
+            mensaje = f"{tatuador['nombre']} puede volver a entrar."
+        else:
+            pendientes = tatuador["citas_pendientes"]
+            aviso = f" Tiene {pendientes} {'cita pendiente' if pendientes == 1 else 'citas pendientes'} por reasignar." if pendientes else ""
+            mensaje = f"{tatuador['nombre']} quedó dado de baja.{aviso}"
+    else:
+        mensaje = f"Datos de {tatuador['nombre']} actualizados."
+    return {"status": "success", "mensaje": mensaje, "tatuador": tatuador}
 
 
 @router.delete("/tatuadores/{tatuador_id}")

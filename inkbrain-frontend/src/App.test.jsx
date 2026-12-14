@@ -53,7 +53,7 @@ const USUARIOS = {
   admin: { id: 'u-jefe', nombre: 'Jefe Estudio', email: 'jefe@gmail.com', rol: 'admin' },
 };
 
-// Tatuadores dados de alta por el administrador, como los devuelve GET /tatuadores/
+// Tatuadores dados de alta por el administrador, como los devuelve GET /tatuadores
 const TATUADORES_API = [
   { id: 'u-kae', nombre: 'Kae Vance', especialidad: null, tarifa_base: 1200, bio: null },
   { id: 'u-vale', nombre: 'Vale Thorne', especialidad: 'Fine line', tarifa_base: 900, bio: null },
@@ -72,17 +72,17 @@ function backendCitas(iniciales = []) {
       const usuario = usuarioDe(opciones);
       if (!usuario) return [401, { detail: 'Inicia sesión para continuar.' }];
 
-      if (metodo === 'GET' && ruta === '/citas/') {
+      if (metodo === 'GET' && ruta === '/citas') {
         const propias = citas.filter((c) => (usuario.rol === 'tatuador' ? c.tatuador_id : c.cliente_id) === usuario.id);
         return [200, { citas: propias.map((c) => ({ ...c })) }];
       }
-      let m = /^\/citas\/tatuador\/([^/]+)\/agenda$/.exec(ruta);
+      let m = /^\/tatuadores\/([^/]+)\/agenda$/.exec(ruta);
       if (metodo === 'GET' && m) {
         const fecha = new URL(url, 'http://localhost').searchParams.get('fecha');
         const ocupados = citas.filter((c) => c.tatuador_id === m[1] && esActiva(c) && c.fecha === fecha);
         return [200, { horarios_ocupados: ocupados.map((c) => ({ cita_id: c.id, fecha: c.fecha, hora: c.hora, duracion_horas: c.duracion_horas, estado: c.estado })) }];
       }
-      if (metodo === 'POST' && ruta === '/citas/agendar') {
+      if (metodo === 'POST' && ruta === '/citas') {
         const [fecha, hora] = cuerpo.fecha_cita.split(' ');
         const duracion_horas = estimarDuracionHoras(cuerpo.tamano_cm);
         if (buscarChoque(citas, { tatuador_id: cuerpo.tatuador_id, fecha, hora, duracion_horas })) {
@@ -100,12 +100,11 @@ function backendCitas(iniciales = []) {
         citas.push(cita);
         return [201, { mensaje: 'Cita agendada. El tatuador ya puede verla en su agenda.', cita: { ...cita } }];
       }
-      m = /^\/citas\/([^/]+)\/(cancelar|estado|reagendar)$/.exec(ruta);
+      m = /^\/citas\/([^/]+)\/(estado|fecha)$/.exec(ruta);
       if (metodo === 'PATCH' && m) {
         const cita = citas.find((c) => c.id === m[1]);
-        if (m[2] === 'cancelar') cita.estado = 'cancelada';
         if (m[2] === 'estado') cita.estado = cuerpo.estado;
-        if (m[2] === 'reagendar') {
+        if (m[2] === 'fecha') {
           [cita.fecha, cita.hora] = cuerpo.nueva_fecha.split(' ');
           cita.estado = 'reagendada';
           cita.motivo_reagenda = cuerpo.motivo;
@@ -132,7 +131,7 @@ function conSesion(rol, rutas = {}, backend = backendCitas()) {
   ponerCookies(`token-${rol}`);
   simularApi({
     'GET /usuarios/yo': [200, { usuario }],
-    'GET /tatuadores/': [200, { tatuadores: TATUADORES_API }],
+    'GET /tatuadores': [200, { tatuadores: TATUADORES_API }],
     ...rutas,
   }, backend);
   return backend;
@@ -168,7 +167,7 @@ describe('acceso: solo se entra con correo confirmado', () => {
   });
 
   it('muestra el error del servidor si el dominio del correo no existe', async () => {
-    simularApi({ 'POST /usuarios/registrar': [400, { detail: 'El correo no es válido o su dominio no puede recibir mensajes.' }] });
+    simularApi({ 'POST /usuarios': [400, { detail: 'El correo no es válido o su dominio no puede recibir mensajes.' }] });
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Crea una' }));
     fireEvent.change(screen.getByLabelText('Nombre completo'), { target: { value: 'Ana' } });
@@ -180,7 +179,7 @@ describe('acceso: solo se entra con correo confirmado', () => {
 
   it('al registrarse pide revisar el correo y no deja entrar', async () => {
     const registro = vi.fn(() => [201, { email: 'ana@gmail.com', mensaje: 'Cuenta creada.' }]);
-    simularApi({ 'POST /usuarios/registrar': registro });
+    simularApi({ 'POST /usuarios': registro });
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: 'Crea una' }));
     expect(screen.queryByRole('radio', { name: /Tatuador/ })).not.toBeInTheDocument();
@@ -345,14 +344,14 @@ describe('App con sesión de cliente', () => {
     expect(screen.queryByText('Kaelen Vance')).not.toBeInTheDocument();
     expect(screen.queryByText('Sora Takahashi')).not.toBeInTheDocument();
     // La sesión va en la cookie HttpOnly: la app no manda el token, solo pide /api del mismo origen
-    const [url, opciones] = global.fetch.mock.calls.find(([u]) => u.endsWith('/tatuadores/'));
-    expect(url).toBe('/api/tatuadores/');
+    const [url, opciones] = global.fetch.mock.calls.find(([u]) => u.endsWith('/tatuadores'));
+    expect(url).toBe('/api/tatuadores');
     expect(opciones.credentials).toBe('same-origin');
     expect(opciones.headers.Authorization).toBeUndefined();
   });
 
   it('sin tatuadores dados de alta no deja agendar', async () => {
-    conSesion('cliente', { 'GET /tatuadores/': [200, { tatuadores: [] }] });
+    conSesion('cliente', { 'GET /tatuadores': [200, { tatuadores: [] }] });
     render(<App />);
     expect(await screen.findByText(/no hay tatuadores disponibles/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Agendar cita/ })).toBeDisabled();
@@ -414,7 +413,7 @@ describe('citas: conectadas a la API', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirmar cita' }));
 
     expect(await screen.findByRole('heading', { level: 1, name: 'Mis citas' })).toBeInTheDocument();
-    const peticion = backend.peticiones.find((p) => p.ruta === '/citas/agendar');
+    const peticion = backend.peticiones.find((p) => p.metodo === 'POST' && p.ruta === '/citas');
     expect(peticion.cuerpo).toEqual({
       tatuador_id: 'u-kae', fecha_cita: '2030-01-10 14:00', estilo: 'Blackwork', zona_cuerpo: 'Antebrazo',
       tamano_cm: 15, color: 'Blanco y Negro', descripcion: null, notas_adicionales: 'Alergia al látex', imagen_diseno: null,
@@ -495,7 +494,7 @@ describe('citas: conectadas a la API', () => {
 
     expect(await screen.findByText('Reagendada')).toBeInTheDocument();
     expect(screen.getByText('Motivo del cambio: Ajuste de agenda')).toBeInTheDocument();
-    expect(backend.peticiones.find((p) => p.ruta.endsWith('/reagendar')).cuerpo).toEqual({ nueva_fecha: '2030-03-06 11:00', motivo: 'Ajuste de agenda' });
+    expect(backend.peticiones.find((p) => p.ruta.endsWith('/fecha')).cuerpo).toEqual({ nueva_fecha: '2030-03-06 11:00', motivo: 'Ajuste de agenda' });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
 
     // Sus "diseños" son los que adjuntaron sus clientes, no ejemplos
@@ -508,7 +507,7 @@ describe('citas: conectadas a la API', () => {
     const vale = { id: USUARIOS.tatuador.id, nombre: USUARIOS.tatuador.nombre };
     const backend = backendCitas([citaDe(USUARIOS.cliente, vale, { fecha: '2030-03-05', hora: '14:00' })]);
     const manejar = backend.manejar.bind(backend);
-    backend.manejar = (metodo, ruta, ...resto) => (ruta.endsWith('/reagendar')
+    backend.manejar = (metodo, ruta, ...resto) => (ruta.endsWith('/fecha')
       ? [409, { detail: 'El tatuador ya tiene una cita en ese horario.' }]
       : manejar(metodo, ruta, ...resto));
     conSesion('tatuador', {}, backend);
@@ -650,7 +649,7 @@ describe('inicio de sesión con Google (OpenID Connect)', () => {
       'GET /auth/google/disponible': [200, { disponible: true }],
       'POST /auth/google/canjear': canjear,
       'GET /usuarios/yo': [200, { usuario: USUARIOS.cliente }],
-      'GET /tatuadores/': [200, { tatuadores: TATUADORES_API }],
+      'GET /tatuadores': [200, { tatuadores: TATUADORES_API }],
     }, backendCitas());
     render(<App />);
     expect(window.location.hash).toBe('');
@@ -698,7 +697,7 @@ describe('verificación en dos pasos (TOTP)', () => {
       'POST /usuarios/login': [200, { mfa_requerido: true, desafio: 'desafio-1', usuario: { nombre: 'Ana López', email: 'ana@gmail.com', rol: 'cliente' } }],
       'POST /usuarios/login/mfa': segundoPaso,
       'GET /usuarios/yo': [200, { usuario }],
-      'GET /tatuadores/': [200, { tatuadores: TATUADORES_API }],
+      'GET /tatuadores': [200, { tatuadores: TATUADORES_API }],
     }, backendCitas());
     entrar();
     expect(await screen.findByRole('heading', { level: 1, name: 'Verificación en dos pasos' })).toBeInTheDocument();
@@ -724,7 +723,7 @@ describe('verificación en dos pasos (TOTP)', () => {
       'POST /usuarios/login': [200, { mfa_requerido: true, desafio: 'd', usuario: { nombre: 'Ana López', email: 'ana@gmail.com', rol: 'cliente' } }],
       'POST /usuarios/login/mfa': segundoPaso,
       'GET /usuarios/yo': [200, { usuario: USUARIOS.cliente }],
-      'GET /tatuadores/': [200, { tatuadores: TATUADORES_API }],
+      'GET /tatuadores': [200, { tatuadores: TATUADORES_API }],
     }, backendCitas());
     entrar();
     fireEvent.click(await screen.findByRole('button', { name: /Usa un código de respaldo/ }));
@@ -949,10 +948,10 @@ describe('administrador: da de alta a los tatuadores', () => {
   it('da de baja con confirmación y luego reactiva', async () => {
     const baja = vi.fn(() => [200, { mensaje: 'Vale Thorne quedó dado de baja.', tatuador: { ...TATUADORES[1], estado: 'baja' } }]);
     const reactivar = vi.fn(() => [200, { mensaje: 'Vale Thorne puede volver a entrar.', tatuador: TATUADORES[1] }]);
+    // Baja y reactivación son una actualización parcial del tatuador: PATCH { activo }
     conSesion('admin', {
       'GET /admin/tatuadores': [200, { tatuadores: TATUADORES }],
-      'PATCH /admin/tatuadores/t2/baja': baja,
-      'PATCH /admin/tatuadores/t2/reactivar': reactivar,
+      'PATCH /admin/tatuadores/t2': (cuerpo) => (cuerpo.activo ? reactivar() : baja()),
     });
     render(<App />);
     const fila = (await screen.findByText('Vale Thorne')).closest('li');
@@ -983,9 +982,9 @@ describe('administrador: da de alta a los tatuadores', () => {
     });
     conSesion('admin', {
       'GET /admin/tatuadores': () => [200, { tatuadores: [...TATUADORES, { ...deBaja, citas_pendientes: pendientes }] }],
-      'GET /citas/tatuador/t3/pendientes': [200, { citas }],
-      'PATCH /citas/c1/reasignar': reasignar,
-      'PATCH /citas/c2/reasignar': [409, { detail: 'Vale Thorne ya tiene una cita a esa hora. Elige otro tatuador.' }],
+      'GET /tatuadores/t3/citas-pendientes': [200, { citas }],
+      'PATCH /citas/c1/tatuador': reasignar,
+      'PATCH /citas/c2/tatuador': [409, { detail: 'Vale Thorne ya tiene una cita a esa hora. Elige otro tatuador.' }],
     });
     render(<App />);
     const fila = (await screen.findByText('Sora T')).closest('li');
@@ -1016,7 +1015,7 @@ describe('administrador: da de alta a los tatuadores', () => {
       mensaje: `Datos de ${cuerpo.nombre} actualizados.`,
       tatuador: { ...TATUADORES[1], ...cuerpo },
     }]);
-    conSesion('admin', { 'GET /admin/tatuadores': [200, { tatuadores: TATUADORES }], 'PATCH /admin/tatuadores/t2': editar });
+    conSesion('admin', { 'GET /admin/tatuadores': [200, { tatuadores: TATUADORES }], 'PUT /admin/tatuadores/t2': editar });
     render(<App />);
     const fila = (await screen.findByText('Vale Thorne')).closest('li');
     fireEvent.click(within(fila).getByRole('button', { name: /Editar/ }));
@@ -1066,7 +1065,7 @@ describe('administrador: da de alta a los tatuadores', () => {
     const reenviar = vi.fn(() => [200, { mensaje: 'Invitación reenviada a kae@gmail.com.' }]);
     conSesion('admin', {
       'GET /admin/tatuadores': [200, { tatuadores: TATUADORES }],
-      'POST /admin/tatuadores/t1/reenviar-invitacion': reenviar,
+      'POST /admin/tatuadores/t1/invitaciones': reenviar,
     });
     render(<App />);
     const fila = (await screen.findByText('Kae Vance')).closest('li');

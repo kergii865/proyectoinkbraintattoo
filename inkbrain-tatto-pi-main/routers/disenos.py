@@ -29,7 +29,14 @@ class PeticionIA(BaseModel):
     prompt: str = Field(min_length=3, max_length=500)
 
 
+class PeticionMedidas(BaseModel):
+    ancho_cm: float = Field(gt=0, le=200)
+    alto_cm: float = Field(gt=0, le=200)
+    complejidad: str  # 'Bajo', 'Medio' o 'Alto'
+
+
 class PeticionCotizacion(BaseModel):
+    """Forma anterior (POST /disenos/cotizar): el id del diseño venía en el cuerpo."""
     diseno_id: str
     ancho_cm: float = Field(gt=0, le=200)
     alto_cm: float = Field(gt=0, le=200)
@@ -82,8 +89,10 @@ def worker_ia_pollinations(diseno_id: str, prompt_cliente: str):
         print(f"[IA ERROR] Falló la descarga de la imagen: {e}")
 
 
-@router.post("/generar")
+@router.post("", status_code=201)
+@router.post("/generar", include_in_schema=False)  # ruta anterior
 def generar_diseno(pedido: PeticionIA, background_tasks: BackgroundTasks, cliente: dict = Depends(requiere_rol("cliente"))):
+    """Crea el diseño de inmediato y la imagen se genera en segundo plano (consultar con GET /disenos/{id})."""
     conn = get_db_connection()
     cursor = conn.cursor()
     try:
@@ -106,7 +115,13 @@ def generar_diseno(pedido: PeticionIA, background_tasks: BackgroundTasks, client
     }
 
 
-@router.post("/cotizar")
+@router.post("/{diseno_id}/cotizaciones")
+def cotizar_diseno(diseno_id: str, medidas: PeticionMedidas, usuario: dict = Depends(usuario_actual)):
+    """Estimación de precio y horas para tatuar el diseño con esas medidas (no se guarda)."""
+    return calcular_cotizacion(PeticionCotizacion(diseno_id=diseno_id, **medidas.model_dump()), usuario)
+
+
+@router.post("/cotizar", include_in_schema=False)  # ruta anterior: POST /disenos/{id}/cotizaciones
 def calcular_cotizacion(datos: PeticionCotizacion, usuario: dict = Depends(usuario_actual)):
     conn = get_db_connection()
     cursor = conn.cursor()
@@ -150,8 +165,10 @@ def consultar_diseno(diseno_id: str, usuario: dict = Depends(usuario_actual)):
     return {"status": "success", "data": datos}
 
 
-@router.post("/{diseno_id}/preparar-ar")
+@router.put("/{diseno_id}/imagen-ar")
+@router.post("/{diseno_id}/preparar-ar", include_in_schema=False)  # ruta anterior
 def preparar_imagen_ar(diseno_id: str, usuario: dict = Depends(usuario_actual)):
+    """Crea (o vuelve a crear) la versión sin fondo para realidad aumentada. Es idempotente: PUT."""
     conn = get_db_connection()
     cursor = conn.cursor()
     try:

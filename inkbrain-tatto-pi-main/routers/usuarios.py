@@ -135,7 +135,8 @@ def _contexto_mfa(usuario_id) -> str:
     return f"usuarios.mfa_secreto:{usuario_id}"
 
 
-@router.post("/registrar", status_code=201)
+@router.post("", status_code=201)
+@router.post("/registrar", status_code=201, include_in_schema=False)  # ruta anterior
 def registrar_usuario(usuario: PeticionRegistrarUsuario, request: Request):
     """
     Crea la cuenta sin activar y envía un enlace de confirmación al correo.
@@ -542,7 +543,8 @@ def mi_usuario(usuario: dict = Depends(usuario_actual)):
     return {"status": "success", "usuario": usuario}
 
 
-@router.get("/obtener")
+@router.get("")
+@router.get("/obtener", include_in_schema=False)  # ruta anterior
 def obtener_usuarios(_: dict = Depends(requiere_rol("admin"))):
     """Lista de todas las cuentas (solo el administrador: incluye correos)."""
     conn = get_db_connection()

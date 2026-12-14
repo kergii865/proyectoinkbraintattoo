@@ -183,7 +183,7 @@ export default function PantallaAcceso({ onSesion }) {
     if (!validarCorreo()) return;
     enviar(async () => {
       const { nombre, email, contrasena } = form;
-      const r = await apiFetch('/usuarios/registrar', { method: 'POST', body: { nombre, email, contrasena } });
+      const r = await apiFetch('/usuarios', { method: 'POST', body: { nombre, email, contrasena } });
       setForm((f) => ({ ...f, email: r.email, contrasena: '' }));
       setModo('revisa-correo');
       setEspera(SEGUNDOS_REENVIO);

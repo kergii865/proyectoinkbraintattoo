@@ -116,7 +116,7 @@ export default function VistaAdminTatuadores({ onNotify, onSesionVencida }) {
   };
 
   const confirmarBaja = () => {
-    accion(porDarDeBaja, 'baja', 'PATCH');
+    accion(porDarDeBaja, '', 'PATCH', { activo: false });
     setPorDarDeBaja(null);
   };
 
@@ -125,7 +125,7 @@ export default function VistaAdminTatuadores({ onNotify, onSesionVencida }) {
     setPorEliminar(null);
   };
 
-  const guardarEdicion = (tatuador, datos) => accion(tatuador, '', 'PATCH', datos, false);
+  const guardarEdicion = (tatuador, datos) => accion(tatuador, '', 'PUT', datos, false);
 
   const activos = tatuadores?.filter((t) => t.estado === 'activo').length ?? 0;
 
@@ -238,13 +238,13 @@ export default function VistaAdminTatuadores({ onNotify, onSesionVencida }) {
                               <Pencil size={16} aria-hidden="true" /> Editar
                             </Button>
                             {t.estado === 'invitacion' && (
-                              <Button variant="tinted" size="sm" className="d-inline-flex align-items-center gap-1" disabled={enCurso} onClick={() => accion(t, 'reenviar-invitacion', 'POST')}>
+                              <Button variant="tinted" size="sm" className="d-inline-flex align-items-center gap-1" disabled={enCurso} onClick={() => accion(t, 'invitaciones', 'POST')}>
                                 <MailPlus size={16} aria-hidden="true" /> Reenviar invitación
                               </Button>
                             )}
                             {t.estado === 'baja' ? (
                               <>
-                                <Button variant="tinted-success" size="sm" className="d-inline-flex align-items-center gap-1" disabled={enCurso} onClick={() => accion(t, 'reactivar', 'PATCH')}>
+                                <Button variant="tinted-success" size="sm" className="d-inline-flex align-items-center gap-1" disabled={enCurso} onClick={() => accion(t, '', 'PATCH', { activo: true })}>
                                   <RotateCcw size={16} aria-hidden="true" /> Reactivar
                                 </Button>
                                 {t.citas_pendientes > 0 ? (

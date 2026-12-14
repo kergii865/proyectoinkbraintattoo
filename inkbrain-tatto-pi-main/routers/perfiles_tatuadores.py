@@ -18,10 +18,12 @@ class PeticionPerfilTatuador(BaseModel):
     bio: str | None = Field(default=None, max_length=1000)
 
 
-@router.post("/crear-o-actualizar")
+@router.put("/yo/perfil")
+@router.post("/crear-o-actualizar", include_in_schema=False)  # ruta anterior
 def crear_o_actualizar_perfil(perfil: PeticionPerfilTatuador, tatuador: dict = Depends(requiere_rol("tatuador"))):
     """
-    El tatuador de la sesión actualiza su especialidad y su bio. La tarifa base la define el
+    El tatuador de la sesión reemplaza su especialidad y su bio (PUT: lo que no se envíe queda vacío;
+    repetir la petición deja el mismo resultado). La tarifa base la define el
     administrador (PATCH /admin/tatuadores/{id}).
     """
     conn = get_db_connection()
@@ -45,7 +47,8 @@ def crear_o_actualizar_perfil(perfil: PeticionPerfilTatuador, tatuador: dict = D
     return {"status": "success", "mensaje": "Perfil de tatuador guardado correctamente.", "perfil_id": perfil_id}
 
 
-@router.get("/")
+@router.get("")
+@router.get("/", include_in_schema=False)  # ruta anterior
 def listar_tatuadores():
     """
     Tatuadores que el cliente puede elegir: los que dio de alta el administrador, ya activaron su

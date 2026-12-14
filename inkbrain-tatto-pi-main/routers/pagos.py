@@ -10,9 +10,23 @@ router = APIRouter(
     tags=["Módulo de Pagos y Facturación"],
     dependencies=[Depends(usuario_actual)],
 )
+# Los pagos son de una cita: se documentan como /citas/{cita_id}/pagos. /pagos/... son las rutas anteriores.
+router_citas = APIRouter(
+    prefix="/citas",
+    tags=["Módulo de Pagos y Facturación"],
+    dependencies=[Depends(usuario_actual)],
+)
+
+
+class PeticionPago(BaseModel):
+    monto_total: float
+    monto_anticipo: float
+    estado_pago: str
+    metodo_pago: str
 
 
 class PeticionRegistrarPago(BaseModel):
+    """Forma anterior (POST /pagos/registrar): el id de la cita venía en el cuerpo."""
     cita_id: str
     monto_total: float
     monto_anticipo: float
@@ -36,7 +50,7 @@ def _cita_permitida(cursor, cita_id: str, usuario: dict, puede_cliente: bool) ->
     return cita
 
 
-@router.post("/registrar")
+@router.post("/registrar", include_in_schema=False)  # ruta anterior
 def registrar_pago(peticion: PeticionRegistrarPago, usuario: dict = Depends(requiere_rol("tatuador", "admin"))):
     """Lo registra el tatuador de la cita o el administrador. Al pagarse, la cita queda confirmada."""
     if peticion.monto_total <= 0:
@@ -90,7 +104,14 @@ def registrar_pago(peticion: PeticionRegistrarPago, usuario: dict = Depends(requ
         conn.close()
 
 
-@router.get("/{cita_id}")
+@router_citas.post("/{cita_id}/pagos", status_code=201)
+def registrar_pago_de_cita(cita_id: str, pago: PeticionPago, usuario: dict = Depends(requiere_rol("tatuador", "admin"))):
+    """Lo registra el tatuador de la cita o el administrador. Al pagarse, la cita queda confirmada."""
+    return registrar_pago(PeticionRegistrarPago(cita_id=cita_id, **pago.model_dump()), usuario)
+
+
+@router_citas.get("/{cita_id}/pagos")
+@router.get("/{cita_id}", include_in_schema=False)  # ruta anterior
 def obtener_pagos_por_cita(cita_id: str, usuario: dict = Depends(usuario_actual)):
     """Historial de pagos de una cita: lo ven su cliente, su tatuador y el administrador."""
     conn = get_db_connection()
